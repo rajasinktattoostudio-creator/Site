@@ -1,0 +1,129 @@
+/* ============================================================
+   Tattoo Concept Studio — layout + controls
+   Reuses the design tokens from style.css (ink, bone, brass...)
+   ============================================================ */
+body.pv{margin:0;display:flex;flex-direction:column;min-height:100svh}
+
+/* ---------- top bar ---------- */
+.pv-bar{
+  display:flex;align-items:center;gap:1rem;
+  padding:.65rem 1.2rem;padding-top:calc(.65rem + env(safe-area-inset-top, 0px));
+  background:var(--ink);border-bottom:1px solid var(--line);position:relative;z-index:20;
+}
+.pv-brand{display:flex;align-items:center;gap:.55rem;font-family:var(--font-display);font-size:1.05rem}
+.pv-brand img{width:30px;height:30px;object-fit:contain}
+.pv-title{margin:0 auto 0 .4rem;font-family:var(--font-mono);font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:var(--brass-soft)}
+.pv-badge{border:1px solid var(--brass);border-radius:2px;padding:.1em .45em;margin-left:.4em;font-size:.62rem}
+.pv-back{font-family:var(--font-mono);font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;opacity:.8}
+.pv-back:hover{opacity:1;color:var(--brass-soft)}
+
+/* ---------- layout ---------- */
+.pv-layout{flex:1;display:grid;grid-template-columns:1fr 410px;min-height:0}
+.pv-stage{
+  position:relative;min-height:0;overflow:hidden;
+  background:radial-gradient(ellipse at 50% 38%, #34291c 0%, #1d1812 52%, #120f0b 100%);
+}
+.pv-stage canvas{display:block;width:100%;height:100%;outline:none}
+.pv-panel{
+  overflow-y:auto;background:var(--ink-soft);border-left:1px solid var(--line);
+  padding:0 1.2rem calc(2rem + env(safe-area-inset-bottom, 0px));
+}
+@media (min-width:881px){
+  body.pv{height:100svh;overflow:hidden}
+}
+@media (max-width:880px){
+  .pv-layout{display:block}
+  .pv-stage{position:sticky;top:0;z-index:10;height:56svh;border-bottom:1px solid var(--line)}
+  .pv-panel{border-left:0;overflow:visible}
+  .pv-hint{display:none}
+}
+
+/* ---------- stage overlays ---------- */
+.pv-hint{
+  position:absolute;left:1rem;top:.9rem;margin:0;max-width:36ch;
+  font-family:var(--font-mono);font-size:.62rem;letter-spacing:.08em;text-transform:uppercase;color:var(--stone);
+  pointer-events:none;
+}
+.pv-tools{position:absolute;right:.8rem;top:.8rem;display:flex;gap:.4rem}
+.pv-views{position:absolute;left:50%;bottom:.8rem;transform:translateX(-50%);display:flex;gap:.35rem;flex-wrap:wrap;justify-content:center;width:max-content;max-width:96%}
+.pv-chip{
+  font-family:var(--font-mono);font-size:.66rem;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--bone);background:rgba(21,18,13,.72);backdrop-filter:blur(4px);
+  border:1px solid var(--line);border-radius:2px;padding:.5em .8em;cursor:pointer;
+  transition:border-color .2s, color .2s, background .2s;
+}
+.pv-chip:hover{border-color:var(--brass-soft);color:var(--brass-soft)}
+.pv-chip[aria-pressed="true"]{background:var(--brass);color:var(--ink);border-color:var(--brass)}
+.pv-fallback{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:2rem;margin:0;color:var(--bone)}
+
+/* ---------- tabs ---------- */
+.pv-tabs{
+  display:flex;gap:0;position:sticky;top:0;z-index:5;background:var(--ink-soft);
+  border-bottom:1px solid var(--line);margin:0 -1.2rem 1.2rem;padding:0 1.2rem;
+}
+.pv-tab{
+  flex:1;background:none;border:none;border-bottom:2px solid transparent;color:var(--stone);
+  font-family:var(--font-mono);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;
+  padding:1rem .4rem .8rem;cursor:pointer;transition:color .2s,border-color .2s;
+}
+.pv-tab:hover{color:var(--bone)}
+.pv-tab[aria-selected="true"]{color:var(--brass-soft);border-bottom-color:var(--brass)}
+
+/* ---------- form controls ---------- */
+.pv-pane[hidden]{display:none}
+.pv-group{margin:0 0 1.6rem}
+.pv-group h3{
+  font-family:var(--font-mono);font-size:.66rem;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--brass-soft);margin:0 0 .9rem;font-weight:500;
+}
+.pv-seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--line);border-radius:2px;overflow:hidden}
+.pv-seg button{
+  background:none;border:none;border-right:1px solid var(--line);color:var(--bone);
+  font-family:var(--font-body);font-size:.85rem;padding:.7em .4em;cursor:pointer;transition:background .2s,color .2s;
+}
+.pv-seg button:last-child{border-right:0}
+.pv-seg button:hover{background:rgba(236,226,206,.06)}
+.pv-seg button[aria-pressed="true"]{background:var(--brass);color:var(--ink);font-weight:600}
+
+.pv-row{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:.15rem .6rem;margin-bottom:1.05rem}
+.pv-row label{font-size:.86rem;color:var(--bone)}
+.pv-row output{font-family:var(--font-mono);font-size:.74rem;color:var(--brass-soft);text-align:right}
+.pv-row input[type="range"]{grid-column:1 / -1}
+.pv-numrow{display:flex;align-items:center;gap:.5rem;grid-column:1 / -1}
+.pv-numrow input[type="number"]{
+  width:5.2rem;background:var(--ink);color:var(--bone);border:1px solid var(--line);border-radius:2px;
+  font-family:var(--font-mono);font-size:.85rem;padding:.4em .5em;
+}
+.pv-numrow input[type="number"]:focus{outline:none;border-color:var(--brass)}
+.pv-numrow .pv-unit{font-family:var(--font-mono);font-size:.72rem;color:var(--stone)}
+.pv-numrow .pv-alt{margin-left:auto;font-family:var(--font-mono);font-size:.72rem;color:var(--stone)}
+
+input[type="range"]{-webkit-appearance:none;appearance:none;width:100%;height:22px;background:transparent;cursor:pointer;margin:0}
+input[type="range"]::-webkit-slider-runnable-track{height:3px;background:var(--line);border-radius:2px}
+input[type="range"]::-moz-range-track{height:3px;background:var(--line);border-radius:2px}
+input[type="range"]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-7.5px;border-radius:50%;background:var(--brass);border:2px solid var(--ink);box-shadow:0 0 0 1px var(--brass)}
+input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--brass);border:2px solid var(--ink);box-shadow:0 0 0 1px var(--brass)}
+input[type="range"]:focus-visible{outline:2px solid var(--brass-soft);outline-offset:3px;border-radius:3px}
+
+.pv-presets{display:grid;grid-template-columns:repeat(4,1fr);gap:.4rem}
+.pv-presets button{
+  background:none;border:1px solid var(--line);border-radius:2px;color:var(--bone);
+  font-family:var(--font-body);font-size:.78rem;padding:.65em .2em;cursor:pointer;transition:border-color .2s,background .2s,color .2s;
+}
+.pv-presets button:hover{border-color:var(--brass-soft)}
+.pv-presets button[aria-pressed="true"]{background:var(--brass);color:var(--ink);border-color:var(--brass);font-weight:600}
+
+.pv-swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:.5rem}
+.swatch{
+  aspect-ratio:1;border-radius:50%;border:2px solid transparent;background:var(--c);cursor:pointer;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);transition:transform .15s,border-color .15s;padding:0;
+}
+.swatch:hover{transform:scale(1.08)}
+.swatch[aria-pressed="true"]{border-color:var(--brass-soft);box-shadow:0 0 0 2px var(--ink-soft),0 0 0 4px var(--brass)}
+.pv-tonename{margin:.8rem 0 0;font-family:var(--font-mono);font-size:.74rem;color:var(--brass-soft)}
+.pv-custom{display:flex;align-items:center;gap:.7rem;font-size:.85rem}
+.pv-custom input[type="color"]{width:44px;height:30px;border:1px solid var(--line);background:none;padding:0;border-radius:2px;cursor:pointer}
+
+.pv-foot{display:flex;flex-direction:column;gap:.7rem;margin-top:2rem;padding-top:1.4rem;border-top:1px solid var(--line)}
+.pv-foot .btn[disabled]{opacity:.45;cursor:not-allowed;transform:none}
+.pv-note{margin:0;font-size:.78rem;color:var(--stone);line-height:1.5}

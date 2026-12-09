@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Tattoo Concept Studio — Rajas Ink, Ubud</title>
+<meta name="description" content="Build your body model, try a tattoo on it and send the concept to the Rajas Ink studio in Ubud, Bali.">
+<!-- Hidden from Google while this feature is being built. Remove this line when it goes public. -->
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#15120D">
+<link rel="icon" href="assets/images/favicon.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,450;0,9..144,600;1,9..144,450&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/preview.css">
+
+<!-- three.js is self-hosted in /vendor so the page does not depend on any CDN -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body class="pv">
+
+<header class="pv-bar">
+  <a href="index.html" class="pv-brand"><img src="assets/images/logo.png" alt="Rajas Ink logo"><span>Rajas Ink</span></a>
+  <p class="pv-title">Tattoo Concept Studio <span class="pv-badge">Beta</span></p>
+  <a href="index.html" class="pv-back">&larr; Back to site</a>
+</header>
+
+<main class="pv-layout">
+  <section class="pv-stage" id="stage" aria-label="3D body model">
+    <canvas id="view" aria-label="Interactive 3D mannequin. Drag to rotate, scroll or pinch to zoom."></canvas>
+    <p class="pv-hint">Drag to rotate &middot; scroll or pinch to zoom &middot; right-drag or two fingers to move</p>
+    <div class="pv-tools">
+      <button type="button" class="pv-chip" id="btn-auto" aria-pressed="false">Auto-rotate</button>
+      <button type="button" class="pv-chip" id="btn-reset">Reset view</button>
+    </div>
+    <div class="pv-views" role="group" aria-label="Camera angle">
+      <button type="button" class="pv-chip" data-view="0">Front</button>
+      <button type="button" class="pv-chip" data-view="-90">Right side</button>
+      <button type="button" class="pv-chip" data-view="180">Back</button>
+      <button type="button" class="pv-chip" data-view="90">Left side</button>
+    </div>
+    <p class="pv-fallback" id="fallback" hidden>
+      Your browser could not start 3D graphics. Please try another browser or update this one.
+    </p>
+  </section>
+
+  <aside class="pv-panel" id="panel" aria-label="Body customisation"></aside>
+</main>
+
+<script type="module" src="js/preview/main.js"></script>
+</body>
+</html>
