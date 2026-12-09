@@ -54,6 +54,7 @@ body.pv{margin:0;display:flex;flex-direction:column;min-height:100svh}
 }
 .pv-chip:hover{border-color:var(--brass-soft);color:var(--brass-soft)}
 .pv-chip[aria-pressed="true"]{background:var(--brass);color:var(--ink);border-color:var(--brass)}
+.pv-fallback[hidden]{display:none}
 .pv-fallback{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:2rem;margin:0;color:var(--bone)}
 
 /* ---------- tabs ---------- */
