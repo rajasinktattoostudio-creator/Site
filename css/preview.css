@@ -128,3 +128,27 @@ input[type="range"]:focus-visible{outline:2px solid var(--brass-soft);outline-of
 .pv-foot{display:flex;flex-direction:column;gap:.7rem;margin-top:2rem;padding-top:1.4rem;border-top:1px solid var(--line)}
 .pv-foot .btn[disabled]{opacity:.45;cursor:not-allowed;transform:none}
 .pv-note{margin:0;font-size:.78rem;color:var(--stone);line-height:1.5}
+
+/* ---------- Tattoo tab ---------- */
+.pv-zones{display:grid;grid-template-columns:1fr 1fr;gap:.4rem}
+.pv-zones button,.pv-zonerow button{
+  background:none;border:1px solid var(--line);border-radius:2px;color:var(--bone);
+  font-family:var(--font-body);font-size:.82rem;padding:.65em .4em;cursor:pointer;transition:border-color .2s,background .2s,color .2s;
+}
+.pv-zones button:hover,.pv-zonerow button:hover{border-color:var(--brass-soft)}
+.pv-zones button[aria-pressed="true"],.pv-zonerow button[aria-pressed="true"]{background:var(--brass);color:var(--ink);border-color:var(--brass);font-weight:600}
+.pv-zonerow{display:grid;grid-template-columns:1fr 5.2rem 5.2rem;gap:.4rem;align-items:center;margin-top:.4rem}
+.pv-zonerow span{font-size:.86rem;color:var(--bone)}
+
+.pv-designs{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}
+.pv-design{
+  display:flex;flex-direction:column;gap:.35rem;padding:.35rem .35rem .5rem;cursor:pointer;
+  background:var(--ink);border:1px solid var(--line);border-radius:2px;color:var(--bone);text-align:center;
+  transition:border-color .2s;
+}
+.pv-design img{width:100%;aspect-ratio:1;object-fit:contain;background:var(--bone);border-radius:1px;padding:.25rem}
+.pv-design span{font-size:.7rem;line-height:1.25}
+.pv-design:hover{border-color:var(--brass-soft)}
+.pv-design[aria-pressed="true"]{border-color:var(--brass);box-shadow:0 0 0 1px var(--brass)}
+.pv-group[hidden]{display:none}
+.pv-status{margin:1rem 0 0;font-size:.82rem;color:var(--brass-soft);min-height:2.4em;line-height:1.45}

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildMannequin } from './mannequin.js';
+import { TattooManager, ZONES, zoneLabel } from './tattoo.js';
+import { DESIGNS } from './designs.js';
 
 /* ============================================================
    Data
@@ -115,6 +117,8 @@ const skinMat = new THREE.MeshStandardMaterial({ color: 0xd29c70, roughness: 0.6
 const mesh = new THREE.Mesh(new THREE.BufferGeometry(), skinMat);
 mesh.castShadow = true;
 scene.add(mesh);
+const tattoo = new TattooManager({ scene, bodyMesh: mesh, maxAniso: renderer.capabilities.getMaxAnisotropy() });
+const tat = { zone: null, design: null, size: 12, rot: 0 };
 
 /* controls */
 const controls = new OrbitControls(camera, canvas);
@@ -150,8 +154,22 @@ function resize() {
 new ResizeObserver(resize).observe(stage);
 
 /* camera angle buttons: smoothly swing around the body */
-let tween = null;
-controls.addEventListener('start', () => { tween = null; });
+let tween = null, focusTw = null;
+controls.addEventListener('start', () => { tween = null; focusTw = null; });
+function focusOn(anchor) {
+  controls.autoRotate = false; btnAuto.setAttribute('aria-pressed', 'false'); tween = null;
+  const n = anchor.normal.clone(); n.y = clamp(n.y, -0.2, 0.6); n.normalize();
+  focusTw = { t: 0, fromPos: camera.position.clone(), fromTgt: controls.target.clone(),
+    toTgt: anchor.point.clone(), toPos: anchor.point.clone().addScaledVector(n, anchor.focus || 1) };
+}
+function stepFocus(dt) {
+  if (!focusTw) return;
+  focusTw.t = Math.min(1, focusTw.t + dt / (reduceMotion ? 0.01 : 0.8));
+  const e = 1 - Math.pow(1 - focusTw.t, 3);
+  camera.position.lerpVectors(focusTw.fromPos, focusTw.toPos, e);
+  controls.target.lerpVectors(focusTw.fromTgt, focusTw.toTgt, e);
+  if (focusTw.t >= 1) focusTw = null;
+}
 function swingTo(deg) {
   controls.autoRotate = false;
   btnAuto.setAttribute('aria-pressed', 'false');
@@ -188,6 +206,7 @@ function rebuild() {
   });
   mesh.geometry.dispose();
   mesh.geometry = geometry;
+  tattoo.setBody(geometry, state.height / 100);
   if (lastHeight !== null && lastHeight !== state.height) {
     const dy = state.height / 100 * 0.5 - controls.target.y;
     controls.target.y += dy; camera.position.y += dy;
@@ -223,6 +242,7 @@ function h(tag, props = {}, ...kids) {
 }
 
 let refreshPresets = () => {};
+let goTab = () => {}, activeTab = 0;
 const syncers = [];          // functions that refresh the UI from `state`
 const sync = () => syncers.forEach(fn => fn());
 
@@ -325,20 +345,169 @@ function build() {
         set: v => { state.skin.light = v / 100; applySkin(); }, format: signed, reset: 0 }),
       h('label', { class: 'pv-custom', for: 'custom-skin' }, colorInput, 'Pick any colour')));
 
-  /* ---- Tabs ---- */
-  const panes = [['Body', bodyPane], ['Shape', shapePane], ['Skin', skinPane]];
-  const tabBtns = panes.map(([name, pane], i) => h('button', { type: 'button', class: 'pv-tab', role: 'tab', 'aria-selected': String(i === 0), text: name,
-    onclick: () => { tabBtns.forEach((b, j) => b.setAttribute('aria-selected', String(i === j))); panes.forEach(([, p], j) => { p.hidden = i !== j; }); } }));
+  const tattooPane = buildTattooPane();
 
+  /* ---- Tabs ---- */
+  const panes = [['Body', bodyPane], ['Shape', shapePane], ['Skin', skinPane], ['Tattoo', tattooPane]];
+  const tabBtns = panes.map(([name], i) => h('button', { type: 'button', class: 'pv-tab', role: 'tab', 'aria-selected': String(i === 0), text: name,
+    onclick: () => goTab(i) }));
+  goTab = (i) => {
+    activeTab = i;
+    tabBtns.forEach((b, j) => b.setAttribute('aria-selected', String(i === j)));
+    panes.forEach(([, p], j) => { p.hidden = i !== j; });
+    nextBtn.textContent = i === 3 ? 'Save & book — coming next' : 'Next: add a tattoo';
+    nextBtn.disabled = i === 3;
+  };
+
+  const nextBtn = h('button', { type: 'button', class: 'btn btn-brass', text: 'Next: add a tattoo', onclick: () => goTab(3) });
   const foot = h('div', { class: 'pv-foot' },
     h('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Reset everything', onclick: () => {
       const keepSkin = state.skin; state = freshState(state.sex); state.skin = keepSkin;
       touched.height = touched.weight = false; sync(); requestRebuild(); } }),
-    h('button', { type: 'button', class: 'btn btn-brass', disabled: true, text: 'Next: choose tattoo area' }),
-    h('p', { class: 'pv-note', text: 'Step 1 of 4 — the body model. Tattoo placement is coming in the next step.' }));
+    nextBtn,
+    h('p', { class: 'pv-note', text: 'Step 2 of 4 — body model and tattoo placement. Saving your concept and booking come next.' }));
 
   panel.append(h('div', { class: 'pv-tabs', role: 'tablist' }, tabBtns), ...panes.map(p => p[1]), foot);
   sync();
+}
+
+
+/* ============================================================
+   Tattoo tab: choose an area, choose a design, adjust it
+   ============================================================ */
+function buildTattooPane() {
+  const status = h('p', { class: 'pv-status', 'aria-live': 'polite' });
+  const say = (t) => { status.textContent = t; };
+  const zoneBtn = new Map(), designBtn = new Map();
+
+  const zb = (z, text) => {
+    const b = h('button', { type: 'button', text: text || z.label, onclick: () => selectZone(z.id) });
+    zoneBtn.set(z.id, b); return b;
+  };
+  const byId = Object.fromEntries(ZONES.map(z => [z.id, z]));
+  const rowFor = (label, base) => h('div', { class: 'pv-zonerow' }, h('span', { text: label }),
+    zb(byId[base + 'L'], 'Left'), zb(byId[base + 'R'], 'Right'));
+
+  const removeBtn = h('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Remove tattoo', onclick: () => {
+    tattoo.clear(); tat.design = null; refreshTattooUI(); say('Tattoo removed. Choose a design to try another one.');
+  } });
+  const adjust = h('div', { class: 'pv-group', hidden: true },
+    h('h3', { text: '3 · Adjust' }),
+    slider({ id: 'tat-size', label: 'Size', min: 3, max: 45, get: () => tat.size, format: v => v + ' cm', reset: 12,
+      set: v => { tat.size = v; tattoo.setSize(v); } }),
+    slider({ id: 'tat-rot', label: 'Rotation', min: -180, max: 180, step: 5, get: () => tat.rot, format: v => v + '\u00B0', reset: 0,
+      set: v => { tat.rot = v; tattoo.setRotation(v); } }),
+    h('p', { class: 'pv-note', text: 'Drag the tattoo on the body to move it, or tap another spot to place it there.' }),
+    h('div', { style: 'height:.8rem' }), removeBtn);
+
+  const designs = DESIGNS.map(d => {
+    const b = h('button', { type: 'button', class: 'pv-design', onclick: () => chooseDesign(d) },
+      h('img', { src: d.src, alt: '', loading: 'lazy' }), h('span', { text: d.name }));
+    designBtn.set(d.id, b); return b;
+  });
+
+  const pane = h('div', { class: 'pv-pane', id: 'pane-tattoo', role: 'tabpanel', hidden: true },
+    h('div', { class: 'pv-group' }, h('h3', { text: '1 · Choose an area' }),
+      h('p', { class: 'pv-note', style: 'margin-bottom:.9rem', text: 'Pick a spot below, or tap the body model directly.' }),
+      h('div', { class: 'pv-zones' }, ['chest', 'stomach', 'upperBack', 'lowerBack', 'neck'].map(id => zb(byId[id]))),
+      h('div', { style: 'height:.6rem' }),
+      rowFor('Upper arm', 'upperArm'), rowFor('Forearm', 'forearm'), rowFor('Hand', 'hand'),
+      rowFor('Thigh', 'thigh'), rowFor('Calf', 'calf'), rowFor('Foot', 'foot')),
+    h('div', { class: 'pv-group' }, h('h3', { text: '2 · Choose a design' }), h('div', { class: 'pv-designs' }, designs)),
+    adjust, status);
+
+  function refreshTattooUI() {
+    zoneBtn.forEach((b, id) => b.setAttribute('aria-pressed', String(tat.zone === id)));
+    designBtn.forEach((b, id) => b.setAttribute('aria-pressed', String(tat.design === id)));
+    adjust.hidden = !tat.design;
+  }
+  syncers.push(refreshTattooUI);
+  tattooUI.refresh = refreshTattooUI; tattooUI.say = say;
+  say('Pick an area of the body, then a design.');
+  refreshTattooUI();
+  return pane;
+}
+const tattooUI = { refresh() {}, say() {} };
+
+function selectZone(id) {
+  const a = tattoo.anchor(id);
+  if (!a) return;
+  tat.zone = id;
+  tattoo.highlight(id);
+  if (tat.design && tattoo.mask) { tattoo.placeAt(a); tattooUI.say(`Placed on your ${zoneLabel(id).toLowerCase()}. Drag it to fine-tune.`); }
+  else tattooUI.say(`${zoneLabel(id)} selected. Now choose a design.`);
+  focusOn(a);
+  tattooUI.refresh();
+}
+
+async function chooseDesign(d) {
+  tat.design = d.id; tattooUI.refresh(); tattooUI.say('Loading design\u2026');
+  try { await tattoo.setDesign(d.src); }
+  catch (e) { tat.design = null; tattooUI.refresh(); tattooUI.say('Sorry, that design could not be loaded.'); return; }
+  if (!tattoo.placement) selectZone(tat.zone || 'chest');
+  else { tattoo.setSize(tat.size); tattoo.setRotation(tat.rot); }
+  tattooUI.say(`${d.name} on your ${zoneLabel(tat.zone).toLowerCase()}. Drag it on the body to move it.`);
+}
+
+/* ============================================================
+   Touching the model: tap to choose an area, drag the tattoo
+   ============================================================ */
+const rc = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function pickBody(e) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  rc.setFromCamera(ndc, camera);
+  return rc.intersectObject(mesh, false)[0] || null;
+}
+const pointers = new Set();
+let down = null, drag = null;
+function endDrag() { if (drag) { drag = null; controls.enabled = true; canvas.style.cursor = ''; } }
+
+stage.addEventListener('pointerdown', (e) => {
+  if (e.target !== canvas) return;
+  pointers.add(e.pointerId);
+  if (pointers.size > 1) { endDrag(); down = null; return; }      // pinch / two-finger gesture
+  down = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, hit: pickBody(e) };
+  if (down.hit && tattoo.placed && activeTab === 3) {
+    const info = tattoo.hitInfo(down.hit);
+    if (info && info.point.distanceTo(tattoo.placement.point) < tattoo.radius * 1.2) {
+      drag = { id: e.pointerId };
+      controls.enabled = false;                                   // dragging the tattoo, not the camera
+      canvas.style.cursor = 'grabbing';
+    }
+  }
+}, true);
+
+window.addEventListener('pointermove', (e) => {
+  if (down && e.pointerId === down.id && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) down.moved = true;
+  if (drag && e.pointerId === drag.id) {
+    const hit = pickBody(e), info = hit && tattoo.hitInfo(hit);
+    if (info) {
+      tattoo.moveTo(info);
+      if (info.zone !== tat.zone) { tat.zone = info.zone; tattooUI.refresh(); }
+    }
+  }
+});
+
+function release(e) {
+  pointers.delete(e.pointerId);
+  if (drag && e.pointerId === drag.id) { endDrag(); down = null; return; }
+  if (down && e.pointerId === down.id) {
+    const d = down; down = null;
+    if (!d.moved && d.hit && activeTab === 3 && e.type === 'pointerup') tapBody(d.hit);
+  }
+}
+window.addEventListener('pointerup', release);
+window.addEventListener('pointercancel', release);
+
+function tapBody(hit) {
+  const info = tattoo.hitInfo(hit);
+  if (!info) { tattooUI.say('That area is not available yet. Try the chest, arms, legs or back.'); return; }
+  tat.zone = info.zone;
+  tattoo.highlight(info.zone);
+  if (tat.design && tattoo.mask) { tattoo.placeAt(info); tattooUI.say(`Placed on your ${zoneLabel(info.zone).toLowerCase()}.`); }
+  else tattooUI.say(`${zoneLabel(info.zone)} selected. Now choose a design.`);
+  tattooUI.refresh();
 }
 
 /* ============================================================
@@ -358,6 +527,8 @@ function frame(now) {
   if (!visible) return;
   if (dirty) { dirty = false; rebuild(); }
   stepTween(dt);
+  stepFocus(dt);
+  tattoo.update(dt);
   controls.update();
   renderer.render(scene, camera);
 }
