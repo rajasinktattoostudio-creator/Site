@@ -2,15 +2,16 @@
    Tattoo placement
    ------------------------------------------------------------
    - ZONES: the body areas a visitor can choose.
-   - TattooManager: projects a flat design onto the mannequin
-     ("decal"), keeps it in place when the body shape changes,
-     and lets it be moved / resized / rotated.
+   - TattooManager: wraps a flat design around the mannequin's
+     surface (unrolling the limb / torso like a sleeve of paper, so
+     it does not stretch on curves), keeps it in place when the body
+     shape changes, and lets it be moved, resized, rotated, recoloured
+     and made thinner or thicker.
 
    Left / right are the visitor's OWN left / right (the
    mannequin faces +Z, so its left side is on +X).
    ============================================================ */
 import * as THREE from 'three';
-import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
 import { PART_NAMES } from './mannequin.js';
 
 const pid = (name) => PART_NAMES.indexOf(name);
@@ -41,7 +42,7 @@ const ZONE = Object.fromEntries(ZONES.map((z) => [z.id, z]));
 export const zoneLabel = (id) => (ZONE[id] ? ZONE[id].label : '');
 ZONES.forEach((z) => { z.partIds = z.parts.map(pid); z.dirV = new THREE.Vector3(...z.dir).normalize(); });
 
-/* ---------- design loading: any PNG / SVG becomes an ink mask ---------- */
+/* ---------- design loading: any PNG / SVG / photo becomes an ink mask ---------- */
 export async function loadMask(src, maxSide = 1024) {
   const img = await new Promise((res, rej) => {
     const i = new Image();
@@ -50,47 +51,90 @@ export async function loadMask(src, maxSide = 1024) {
   });
   const nw = img.naturalWidth || 512, nh = img.naturalHeight || 512;
   const k = maxSide / Math.max(nw, nh);
-  const w = Math.max(2, Math.round(nw * k)), h = Math.max(2, Math.round(nh * k));
+  const w = Math.max(8, Math.round(nw * k)), h = Math.max(8, Math.round(nh * k));
   const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(img, 0, 0, w, h);
-  const data = ctx.getImageData(0, 0, w, h), px = data.data;
+  const px = ctx.getImageData(0, 0, w, h).data;
+  const alpha = new Uint8ClampedArray(w * h);
   let hasAlpha = false;
   for (let i = 3; i < px.length; i += 4) if (px[i] < 250) { hasAlpha = true; break; }
-  for (let i = 0; i < px.length; i += 4) {
-    if (!hasAlpha) {            // opaque picture: dark = ink, light = skin
-      const lum = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-      px[i + 3] = Math.max(0, Math.min(255, ((235 - lum) / 200) * 255));
+  if (hasAlpha) {
+    for (let i = 0; i < w * h; i++) alpha[i] = px[i * 4 + 3];
+  } else {
+    // picture with a background: treat whatever matches the border colour as "no ink"
+    let br = 0, bg = 0, bb = 0, n = 0;
+    const add = (x, y) => { const o = (y * w + x) * 4; br += px[o]; bg += px[o + 1]; bb += px[o + 2]; n++; };
+    for (let x = 0; x < w; x++) { add(x, 0); add(x, h - 1); }
+    for (let y = 1; y < h - 1; y++) { add(0, y); add(w - 1, y); }
+    br /= n; bg /= n; bb /= n;
+    for (let i = 0; i < w * h; i++) {
+      const d = Math.hypot(px[i * 4] - br, px[i * 4 + 1] - bg, px[i * 4 + 2] - bb);
+      const t = Math.max(0, Math.min(1, (d - 30) / 85));
+      alpha[i] = t * t * (3 - 2 * t) * 255;
     }
-    px[i] = px[i + 1] = px[i + 2] = 0;
   }
-  ctx.putImageData(data, 0, 0);
-  return { canvas, aspect: w / h };
+  for (let x = 0; x < w; x++) { alpha[x] = 0; alpha[(h - 1) * w + x] = 0; }   // transparent frame: no smearing at the edge
+  for (let y = 0; y < h; y++) { alpha[y * w] = 0; alpha[y * w + w - 1] = 0; }
+  return { alpha, w, h, aspect: w / h };
 }
 
-function inkTexture(mask, color, maxAniso) {
-  const c = document.createElement('canvas'); c.width = mask.width; c.height = mask.height;
-  const x = c.getContext('2d');
-  x.drawImage(mask, 0, 0);
-  x.globalCompositeOperation = 'source-in';
-  x.fillStyle = color; x.fillRect(0, 0, c.width, c.height);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = maxAniso;
-  return t;
+/* ---------- signed distance field (for thinner / thicker lines) ---------- */
+function edt(src, w, h, sourceValue) {
+  const INF = 1e12, f = new Float32Array(w * h);
+  for (let i = 0; i < f.length; i++) f[i] = (src[i] >= 128) === sourceValue ? 0 : INF;
+  const n = Math.max(w, h), v = new Int32Array(n), z = new Float32Array(n + 1), d1 = new Float32Array(n), col = new Float32Array(n);
+  const pass = (get, set, len) => {
+    let k = 0; v[0] = 0; z[0] = -INF; z[1] = INF;
+    for (let q = 1; q < len; q++) {
+      let s;
+      for (;;) {
+        const p = v[k];
+        s = ((get(q) + q * q) - (get(p) + p * p)) / (2 * q - 2 * p);
+        if (s <= z[k]) k--; else break;
+      }
+      k++; v[k] = q; z[k] = s; z[k + 1] = INF;
+    }
+    k = 0;
+    for (let q = 0; q < len; q++) { while (z[k + 1] < q) k++; set(q, (q - v[k]) * (q - v[k]) + get(v[k])); }
+  };
+  for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h; y++) col[y] = f[y * w + x];
+    pass(q => col[q], (q, val) => { d1[q] = val; }, h);
+    for (let y = 0; y < h; y++) f[y * w + x] = d1[y];
+  }
+  const row = new Float32Array(w);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) row[x] = f[y * w + x];
+    pass(q => row[q], (q, val) => { d1[q] = val; }, w);
+    for (let x = 0; x < w; x++) f[y * w + x] = d1[x];
+  }
+  return f;
 }
+export function signedDistance(alpha, w, h) {
+  const dOut = edt(alpha, w, h, true), dIn = edt(alpha, w, h, false), sdf = new Float32Array(w * h);
+  for (let i = 0; i < sdf.length; i++) sdf[i] = alpha[i] >= 128 ? -(Math.sqrt(dIn[i]) - 0.5) : Math.sqrt(dOut[i]) - 0.5;
+  return sdf;
+}
+
+const hexToRgb = (hex) => { const n = parseInt(hex.replace('#', ''), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
 
 /* ============================================================ */
 export class TattooManager {
   constructor({ scene, bodyMesh, maxAniso = 4 }) {
     this.body = bodyMesh;
     this.maxAniso = maxAniso;
-    this.inkColor = '#1c1c24';
-    this.placement = null;          // { zone, point, normal, rel, relPoint }
+    this.inkHex = '#1c1c24';
+    this.skinHex = '#d29c70';
+    this.intensity = 1;
+    this.offsetPx = 0;
+    this.placement = null;          // { zone, point, normal, relPoint }
     this.sizeCm = 12;
     this.rotDeg = 0;
-    this.mask = null; this.aspect = 1; this.texture = null;
+    this.design = null;             // { alpha, w, h, aspect, sdf }
+    this.texture = null;
     this.subs = new Map();
+    this.dirty = false; this.texDirty = false;
 
     this.mat = new THREE.MeshStandardMaterial({
       transparent: true, depthWrite: false, roughness: 0.55, metalness: 0, envMapIntensity: 0.5,
@@ -108,10 +152,11 @@ export class TattooManager {
     this.hl.renderOrder = 2; this.hl.visible = false;
     scene.add(this.hl);
     this.hlTime = 0;
-    this.dirty = false;
     this._raycaster = new THREE.Raycaster();
   }
 
+  get mask() { return this.design; }
+  get aspect() { return this.design ? this.design.aspect : 1; }
   get placed() { return !!(this.placement && this.texture); }
   get radius() { return (this.sizeCm / 100) / 2; }
 
@@ -168,6 +213,11 @@ export class TattooManager {
     this.subs.set(zoneId, m);
     return m;
   }
+  _castDown(point, normal, zoneId, reach = 0.9) {
+    this._raycaster.set(point.clone().addScaledVector(normal, 0.4), normal.clone().negate());
+    this._raycaster.far = reach;
+    return this._raycaster.intersectObject(this._sub(zoneId), false)[0] || null;
+  }
 
   /** Where is the middle of a zone's surface? */
   anchor(zoneId) {
@@ -209,6 +259,7 @@ export class TattooManager {
     this.hl.visible = true; this.hlTime = 1.8;
   }
   update(dt) {
+    if (this.texDirty) { this.texDirty = false; this._paintTexture(); }
     if (this.dirty) { this.dirty = false; this._build(); }
     if (this.hlTime > 0) {
       this.hlTime = Math.max(0, this.hlTime - dt);
@@ -218,19 +269,56 @@ export class TattooManager {
     }
   }
 
-  /* ---- design ---- */
+  /* ---- design + look ---- */
   async setDesign(src) {
-    const { canvas, aspect } = await loadMask(src);
-    this.mask = canvas; this.aspect = aspect;
-    this._makeTexture();
-    this._build();
+    const d = await loadMask(src);
+    this.design = { ...d, sdf: null };
+    this._makeCanvasTexture();
+    this._paintTexture();
+    this.dirty = true;
   }
-  _makeTexture() {
-    if (!this.mask) return;
+  _makeCanvasTexture() {
+    const d = this.design;
+    this._tc = document.createElement('canvas'); this._tc.width = d.w; this._tc.height = d.h;
+    this._tx = this._tc.getContext('2d', { willReadFrequently: true });
+    this._img = this._tx.createImageData(d.w, d.h);
     if (this.texture) this.texture.dispose();
-    this.texture = inkTexture(this.mask, this.inkColor, this.maxAniso);
+    this.texture = new THREE.CanvasTexture(this._tc);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.texture.anisotropy = this.maxAniso;
     this.mat.map = this.texture; this.mat.needsUpdate = true;
   }
+  /** Ink colour as it really looks: a little of the skin tone shows through it. */
+  _displayColor() {
+    const ink = hexToRgb(this.inkHex), skin = hexToRgb(this.skinHex);
+    const lum = (0.2126 * skin[0] + 0.7152 * skin[1] + 0.0722 * skin[2]) / 255;
+    const k = 0.10 + 0.20 * (1 - lum);
+    return ink.map((c, i) => Math.round(c * (1 - k) + skin[i] * k));
+  }
+  _paintTexture() {
+    const d = this.design; if (!d || !this._img) return;
+    const px = this._img.data, [r, g, b] = this._displayColor(), n = d.w * d.h;
+    if (this.offsetPx === 0) {
+      for (let i = 0; i < n; i++) { const o = i * 4; px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = d.alpha[i]; }
+    } else {
+      if (!d.sdf) d.sdf = signedDistance(d.alpha, d.w, d.h);
+      const o8 = this.offsetPx, sdf = d.sdf;
+      for (let i = 0; i < n; i++) {
+        const o = i * 4, a = 0.5 + (o8 - sdf[i]);
+        px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = a <= 0 ? 0 : a >= 1 ? 255 : a * 255;
+      }
+      for (let x = 0; x < d.w; x++) { px[x * 4 + 3] = 0; px[((d.h - 1) * d.w + x) * 4 + 3] = 0; }
+      for (let y = 0; y < d.h; y++) { px[y * d.w * 4 + 3] = 0; px[(y * d.w + d.w - 1) * 4 + 3] = 0; }
+    }
+    this._tx.putImageData(this._img, 0, 0);
+    this.texture.needsUpdate = true;
+    this.mat.opacity = this.intensity;
+  }
+  setInk(hex) { this.inkHex = hex; this.texDirty = true; }
+  setSkin(hex) { this.skinHex = hex; this.texDirty = true; }
+  setIntensity(v) { this.intensity = v; this.mat.opacity = v; }
+  /** -100 (thinner) .. +100 (thicker) */
+  setThickness(v) { this.offsetPx = v < 0 ? (v / 100) * 3 : (v / 100) * 8; this.texDirty = true; }
 
   /* ---- placement ---- */
   placeAt({ point, normal, zone }) {
@@ -238,16 +326,11 @@ export class TattooManager {
     this._storeRel(); this.dirty = true;
   }
   moveTo(info) { if (info) this.placeAt(info); }
-  _storeRel() {
-    const p = this.placement;
-    p.relPoint = p.point.clone().divideScalar(this.heightM);
-  }
+  _storeRel() { const p = this.placement; p.relPoint = p.point.clone().divideScalar(this.heightM); }
   _reproject() {
     const p = this.placement;
-    const pt = p.relPoint.clone().multiplyScalar(this.heightM), n = p.normal.clone();
-    this._raycaster.set(pt.clone().addScaledVector(n, 0.4), n.clone().negate());
-    this._raycaster.far = 0.9;
-    const hit = this._raycaster.intersectObject(this._sub(p.zone), false)[0];
+    const pt = p.relPoint.clone().multiplyScalar(this.heightM);
+    const hit = this._castDown(pt, p.normal.clone(), p.zone);
     if (hit) { p.point.copy(hit.point); p.normal.copy(this._normalAt(hit)); }
     else {
       const a = this.anchor(p.zone);
@@ -259,39 +342,91 @@ export class TattooManager {
   setRotation(deg) { this.rotDeg = deg; this.dirty = true; }
   clear() { this.placement = null; this.dirty = false; this.decal.visible = false; }
 
+  /**
+   * Wrap the design around the surface. The body is made of "lofts" (a grid of rings x columns),
+   * so we measure real distances along that grid: like unrolling a sleeve, the design keeps its
+   * proportions on arms, legs and torso instead of stretching at the sides.
+   */
   _build() {
     if (!this.placed) { this.decal.visible = false; return; }
-    const p = this.placement, n = p.normal.clone().normalize();
-    const size = this.sizeCm / 100;
-    const w = this.aspect >= 1 ? size : size * this.aspect, h = this.aspect >= 1 ? size / this.aspect : size;
-    const depth = Math.max(0.07, size * 0.45);
+    const p = this.placement, g = this.geo, n = p.normal.clone().normalize();
+    const hit = this._castDown(p.point, n, p.zone);
+    if (!hit) { this.decal.visible = false; return; }
+    const A = g.attributes, pos = A.position.array, nor = A.normal.array;
+    const loftId = A.loftId.getX(hit.face.a);
+    if (loftId < 0) { this.decal.visible = false; return; }
+    const L = g.userData.lofts[loftId], C = L.radial, R = L.rows, base = L.base;
+    const vi = (i, j) => base + i * C + (((j % C) + C) % C);
+    const dist = (a, b) => Math.hypot(pos[a * 3] - pos[b * 3], pos[a * 3 + 1] - pos[b * 3 + 1], pos[a * 3 + 2] - pos[b * 3 + 2]);
 
-    // projector axes: z = outward normal, y ~ world up (or forward on horizontal surfaces)
-    const up = Math.abs(n.y) > 0.9 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
-    let x = new THREE.Vector3().crossVectors(up, n).normalize();
-    let y = new THREE.Vector3().crossVectors(n, x).normalize();
-    const a = THREE.MathUtils.degToRad(this.rotDeg), ca = Math.cos(a), sa = Math.sin(a);
-    const x2 = x.clone().multiplyScalar(ca).addScaledVector(y, sa);
-    const y2 = y.clone().multiplyScalar(ca).addScaledVector(x, -sa);
-    const euler = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x2, y2, n));
+    // reference vertex + exact position of the hit inside its triangle
+    const tri = [hit.face.a, hit.face.b, hit.face.c];
+    const bw = new THREE.Vector3(), V3 = (i) => new THREE.Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
+    THREE.Triangle.getBarycoord(hit.point, V3(tri[0]), V3(tri[1]), V3(tri[2]), bw);
+    const wts = [bw.x, bw.y, bw.z];
+    const near = tri[wts[0] >= wts[1] && wts[0] >= wts[2] ? 0 : wts[1] >= wts[2] ? 1 : 2];
+    const i0 = A.ring.getX(near), j0 = A.col.getX(near);
 
-    const dg = new DecalGeometry(this._sub(p.zone), p.point, euler, new THREE.Vector3(w, h, depth));
-    // keep only the triangles that face the projector (no ink bleeding through to the far side)
-    const P = dg.attributes.position.array, N = dg.attributes.normal.array, U = dg.attributes.uv.array;
-    const keepP = [], keepN = [], keepU = [];
-    for (let i = 0; i < P.length / 9; i++) {
-      let d = 0;
-      for (let v = 0; v < 3; v++) { const o = i * 9 + v * 3; d += N[o] * n.x + N[o + 1] * n.y + N[o + 2] * n.z; }
-      if (d / 3 < 0.12) continue;
-      for (let k = 0; k < 9; k++) { keepP.push(P[i * 9 + k]); keepN.push(N[i * 9 + k]); }
-      for (let k = 0; k < 6; k++) keepU.push(U[i * 6 + k]);
+    // distance along the surface: down the column (v) and around each ring (u)
+    const vRow = new Float32Array(R), U = new Float32Array(R * C), per = new Float32Array(R), f = new Float32Array(C);
+    for (let i = i0 + 1; i < R; i++) vRow[i] = vRow[i - 1] + dist(vi(i - 1, j0), vi(i, j0));
+    for (let i = i0 - 1; i >= 0; i--) vRow[i] = vRow[i + 1] - dist(vi(i, j0), vi(i + 1, j0));
+    for (let i = 0; i < R; i++) {
+      f[0] = 0;
+      for (let k = 1; k < C; k++) f[k] = f[k - 1] + dist(vi(i, j0 + k - 1), vi(i, j0 + k));
+      const pr = f[C - 1] + dist(vi(i, j0 + C - 1), vi(i, j0)); per[i] = pr;
+      for (let k = 0; k < C; k++) U[i * C + ((j0 + k) % C)] = f[k] <= pr / 2 ? f[k] : f[k] - pr;
     }
-    dg.dispose();
+    let uh = 0, vh = 0;
+    for (let k = 0; k < 3; k++) { const v = tri[k]; uh += wts[k] * U[A.ring.getX(v) * C + A.col.getX(v)]; vh += wts[k] * vRow[A.ring.getX(v)]; }
+
+    // keep the design the right way up and not mirrored, as seen from outside
+    const up = Math.abs(n.y) > 0.9 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
+    const right = new THREE.Vector3().crossVectors(up, n).normalize();
+    const d3 = (a, b) => new THREE.Vector3(pos[a * 3] - pos[b * 3], pos[a * 3 + 1] - pos[b * 3 + 1], pos[a * 3 + 2] - pos[b * 3 + 2]);
+    const sU = d3(vi(i0, j0 + 1), vi(i0, j0 - 1)).dot(right) >= 0 ? 1 : -1;
+    const sV = d3(vi(Math.min(R - 1, i0 + 1), j0), vi(Math.max(0, i0 - 1), j0)).dot(up) >= 0 ? 1 : -1;
+
+    const size = this.sizeCm / 100, asp = this.aspect;
+    const w = asp >= 1 ? size : size * asp, h = asp >= 1 ? size / asp : size;
+    const a = THREE.MathUtils.degToRad(this.rotDeg), ca = Math.cos(a), sa = Math.sin(a);
+    const XR = new Float32Array(R * C), YR = new Float32Array(R * C);
+    for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) {
+      const x = sU * (U[i * C + j] - uh), y = sV * (vRow[i] - vh);
+      XR[i * C + j] = x * ca + y * sa; YR[i * C + j] = y * ca - x * sa;
+    }
+
+    const hw = w / 2 + 0.003, hh = h / 2 + 0.003, rmax = Math.hypot(w, h) / 2 + 0.03, OFF = 0.0004;
+    const P = [], N = [], UV = [];
+    const emit = (i, j) => {
+      const v = base + i * C + j, k = i * C + j;
+      P.push(pos[v * 3] + nor[v * 3] * OFF, pos[v * 3 + 1] + nor[v * 3 + 1] * OFF, pos[v * 3 + 2] + nor[v * 3 + 2] * OFF);
+      N.push(nor[v * 3], nor[v * 3 + 1], nor[v * 3 + 2]);
+      UV.push(0.5 + XR[k] / w, 0.5 + YR[k] / h);
+    };
+    const tryTri = (i1, j1, i2, j2, i3, j3) => {
+      const k1 = i1 * C + j1, k2 = i2 * C + j2, k3 = i3 * C + j3;
+      const x1 = XR[k1], x2 = XR[k2], x3 = XR[k3], y1 = YR[k1], y2 = YR[k2], y3 = YR[k3];
+      if ((x1 > hw && x2 > hw && x3 > hw) || (x1 < -hw && x2 < -hw && x3 < -hw) ||
+          (y1 > hh && y2 > hh && y3 > hh) || (y1 < -hh && y2 < -hh && y3 < -hh)) return;
+      const lim = per[i1] * 0.46;                       // never wrap past the far side of the limb
+      if (Math.abs(U[k1]) > lim || Math.abs(U[k2]) > lim || Math.abs(U[k3]) > lim) return;
+      if (Math.abs(U[k1] - U[k2]) > per[i1] * 0.3 || Math.abs(U[k1] - U[k3]) > per[i1] * 0.3) return;
+      emit(i1, j1); emit(i2, j2); emit(i3, j3);
+    };
+    for (let i = 0; i < R - 1; i++) {
+      if (Math.abs(vRow[i] - vh) > rmax && Math.abs(vRow[i + 1] - vh) > rmax) continue;
+      for (let j = 0; j < C; j++) {
+        const j2 = (j + 1) % C;
+        tryTri(i, j, i + 1, j, i, j2);
+        tryTri(i, j2, i + 1, j, i + 1, j2);
+      }
+    }
     const out = new THREE.BufferGeometry();
-    out.setAttribute('position', new THREE.Float32BufferAttribute(keepP, 3));
-    out.setAttribute('normal', new THREE.Float32BufferAttribute(keepN, 3));
-    out.setAttribute('uv', new THREE.Float32BufferAttribute(keepU, 2));
+    out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    out.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    out.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
     this.decal.geometry.dispose(); this.decal.geometry = out;
-    this.decal.visible = keepP.length > 0;
+    this.decal.visible = P.length > 0;
   }
 }

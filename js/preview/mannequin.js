@@ -83,7 +83,7 @@ function loft({ ts, ring, radial = 48, capStart = false, capEnd = false, part = 
   };
   if (capStart) cap(0, true);
   if (capEnd) cap(rows - 1, false);
-  const p = { pos, idx, part };
+  const p = { pos, idx, part, rows, radial, nRing: rows * radial };
   ensureOutward(p);
   return p;
 }
@@ -331,9 +331,14 @@ export function buildMannequin(o) {
   }
   const k = (H / 100) / (maxY - minY);
   const pos = new Float32Array(nV * 3), part = new Float32Array(nV), idx = new Uint32Array(nI);
+  const loftId = new Float32Array(nV).fill(-1), ring = new Float32Array(nV).fill(-1), col = new Float32Array(nV).fill(-1);
+  const lofts = [];
   let vo = 0, io = 0;
   for (const p of out) {
     const base = vo;
+    const id = lofts.length;
+    lofts.push({ id, base, rows: p.rows, radial: p.radial });
+    for (let k = 0; k < p.nRing; k++) { loftId[base + k] = id; ring[base + k] = Math.floor(k / p.radial); col[base + k] = k % p.radial; }
     for (let i = 0; i < p.pos.length; i += 3) {
       pos[vo * 3] = p.pos[i] * k; pos[vo * 3 + 1] = (p.pos[i + 1] - minY) * k; pos[vo * 3 + 2] = p.pos[i + 2] * k;
       part[vo] = p.part; vo++;
@@ -343,6 +348,10 @@ export function buildMannequin(o) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geometry.setAttribute('part', new THREE.BufferAttribute(part, 1));
+  geometry.setAttribute('loftId', new THREE.BufferAttribute(loftId, 1));
+  geometry.setAttribute('ring', new THREE.BufferAttribute(ring, 1));
+  geometry.setAttribute('col', new THREE.BufferAttribute(col, 1));
+  geometry.userData.lofts = lofts;
   geometry.setIndex(new THREE.BufferAttribute(idx, 1));
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();

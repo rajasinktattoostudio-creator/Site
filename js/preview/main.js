@@ -48,6 +48,7 @@ const ADJ_GROUPS = [
     ['thighs', 'Thighs'], ['calves', 'Calves'], ['legLen', 'Leg length'], ['feet', 'Feet size'] ] },
 ];
 const DEFAULT_BODY = { female: { height: 165, weight: 60 }, male: { height: 178, weight: 75 } };
+const INKS = [['Black', '#1c1c24'], ['Grey', '#4a4d57'], ['Blue', '#1f3f86'], ['Red', '#9a1f24'], ['Green', '#1f6b46'], ['Purple', '#5b2f8f'], ['Gold', '#b58a2a'], ['White', '#f4f1ea']];
 const ADJ_KEYS = ADJ_GROUPS.flatMap(g => g.items.map(i => i[0]));
 
 const freshState = (sex = 'female') => ({
@@ -118,7 +119,7 @@ const mesh = new THREE.Mesh(new THREE.BufferGeometry(), skinMat);
 mesh.castShadow = true;
 scene.add(mesh);
 const tattoo = new TattooManager({ scene, bodyMesh: mesh, maxAniso: renderer.capabilities.getMaxAnisotropy() });
-const tat = { zone: null, design: null, size: 12, rot: 0 };
+const tat = { zone: null, design: null, designName: '', size: 12, rot: 0, ink: '#1c1c24', intensity: 100, thick: 0 };
 
 /* controls */
 const controls = new OrbitControls(camera, canvas);
@@ -224,7 +225,7 @@ function skinColor() {
   const l = clamp(hsl.l + state.skin.light * 0.08, 0.04, 0.95);
   return c.setHSL(h, s, l, THREE.SRGBColorSpace);
 }
-const applySkin = () => skinMat.color.copy(skinColor());
+const applySkin = () => { const c = skinColor(); skinMat.color.copy(c); tattoo.setSkin('#' + c.getHexString(THREE.SRGBColorSpace)); };
 
 /* ============================================================
    UI
@@ -365,7 +366,7 @@ function build() {
       const keepSkin = state.skin; state = freshState(state.sex); state.skin = keepSkin;
       touched.height = touched.weight = false; sync(); requestRebuild(); } }),
     nextBtn,
-    h('p', { class: 'pv-note', text: 'Step 2 of 4 — body model and tattoo placement. Saving your concept and booking come next.' }));
+    h('p', { class: 'pv-note', text: 'Step 3 of 4 — body model and tattoo styling. Saving your concept and booking come next.' }));
 
   panel.append(h('div', { class: 'pv-tabs', role: 'tablist' }, tabBtns), ...panes.map(p => p[1]), foot);
   sync();
@@ -388,6 +389,11 @@ function buildTattooPane() {
   const rowFor = (label, base) => h('div', { class: 'pv-zonerow' }, h('span', { text: label }),
     zb(byId[base + 'L'], 'Left'), zb(byId[base + 'R'], 'Right'));
 
+  /* ink colour */
+  const setInk = (hex) => { tat.ink = hex; tattoo.setInk(hex); refreshTattooUI(); };
+  const inkBtns = INKS.map(([name, hex]) => h('button', { type: 'button', class: 'swatch swatch-sm', style: `--c:${hex}`, title: name, 'aria-label': name, onclick: () => setInk(hex) }));
+  const inkPicker = h('input', { type: 'color', id: 'ink-custom', value: '#1c1c24', 'aria-label': 'Custom ink colour', oninput: e => setInk(e.target.value) });
+
   const removeBtn = h('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Remove tattoo', onclick: () => {
     tattoo.clear(); tat.design = null; refreshTattooUI(); say('Tattoo removed. Choose a design to try another one.');
   } });
@@ -397,14 +403,42 @@ function buildTattooPane() {
       set: v => { tat.size = v; tattoo.setSize(v); } }),
     slider({ id: 'tat-rot', label: 'Rotation', min: -180, max: 180, step: 5, get: () => tat.rot, format: v => v + '\u00B0', reset: 0,
       set: v => { tat.rot = v; tattoo.setRotation(v); } }),
-    h('p', { class: 'pv-note', text: 'Drag the tattoo on the body to move it, or tap another spot to place it there.' }),
+    slider({ id: 'tat-thick', label: 'Line thickness', min: -100, max: 100, get: () => tat.thick, reset: 0,
+      format: v => (v === 0 ? 'Original' : v < 0 ? `Thinner ${Math.abs(v)}` : `Thicker ${v}`),
+      set: v => { tat.thick = v; tattoo.setThickness(v); } }),
+    slider({ id: 'tat-int', label: 'Ink intensity', min: 30, max: 100, get: () => tat.intensity, reset: 100, format: v => v + '%',
+      set: v => { tat.intensity = v; tattoo.setIntensity(v / 100); } }),
+    h('div', { class: 'pv-row' }, h('label', { for: 'ink-custom', text: 'Ink colour' }), h('span'),
+      h('div', { class: 'pv-inks' }, inkBtns, h('label', { class: 'pv-custom', for: 'ink-custom', title: 'Pick any colour' }, inkPicker))),
+    h('p', { class: 'pv-note', text: 'Drag the tattoo on the body to move it, or tap another spot to place it there. Double-click a slider to reset it.' }),
     h('div', { style: 'height:.8rem' }), removeBtn);
 
-  const designs = DESIGNS.map(d => {
+  /* designs + upload */
+  const grid = h('div', { class: 'pv-designs' });
+  const addDesignBtn = (d, first = false) => {
     const b = h('button', { type: 'button', class: 'pv-design', onclick: () => chooseDesign(d) },
       h('img', { src: d.src, alt: '', loading: 'lazy' }), h('span', { text: d.name }));
-    designBtn.set(d.id, b); return b;
-  });
+    designBtn.set(d.id, b);
+    if (first) grid.prepend(b); else grid.append(b);
+    return b;
+  };
+  DESIGNS.forEach(d => addDesignBtn(d));
+  let uploadUrl = null;
+  const fileInput = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/svg+xml', hidden: true,
+    onchange: (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) handleUpload(f); } });
+  function handleUpload(file) {
+    if (!/^image\//.test(file.type)) { say('Please choose an image file (PNG, JPG, WEBP or SVG).'); return; }
+    if (file.size > 12 * 1024 * 1024) { say('That image is too large. Please use one under 12 MB.'); return; }
+    if (uploadUrl) URL.revokeObjectURL(uploadUrl);
+    uploadUrl = URL.createObjectURL(file);
+    const d = { id: 'upload', name: 'Your design', src: uploadUrl };
+    if (designBtn.has('upload')) { designBtn.get('upload').querySelector('img').src = uploadUrl; } else addDesignBtn(d, true);
+    chooseDesign(d);
+  }
+  const uploadBlock = h('div', { class: 'pv-upload' },
+    h('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Upload your own design', onclick: () => fileInput.click() }), fileInput,
+    h('p', { class: 'pv-note', text: 'For the best result, upload a high-resolution image with a transparent background. If you upload a photo of a tattoo or an image with a background, our tool will try to clean it up as much as possible so you can get an idea of the concept, but please contact the studio for more information about your design.' }),
+    h('p', { class: 'pv-note', text: 'Your image stays on your device unless you choose to send your concept to the studio.' }));
 
   const pane = h('div', { class: 'pv-pane', id: 'pane-tattoo', role: 'tabpanel', hidden: true },
     h('div', { class: 'pv-group' }, h('h3', { text: '1 · Choose an area' }),
@@ -413,12 +447,13 @@ function buildTattooPane() {
       h('div', { style: 'height:.6rem' }),
       rowFor('Upper arm', 'upperArm'), rowFor('Forearm', 'forearm'), rowFor('Hand', 'hand'),
       rowFor('Thigh', 'thigh'), rowFor('Calf', 'calf'), rowFor('Foot', 'foot')),
-    h('div', { class: 'pv-group' }, h('h3', { text: '2 · Choose a design' }), h('div', { class: 'pv-designs' }, designs)),
+    h('div', { class: 'pv-group' }, h('h3', { text: '2 · Choose a design' }), grid, h('div', { style: 'height:1rem' }), uploadBlock),
     adjust, status);
 
   function refreshTattooUI() {
     zoneBtn.forEach((b, id) => b.setAttribute('aria-pressed', String(tat.zone === id)));
     designBtn.forEach((b, id) => b.setAttribute('aria-pressed', String(tat.design === id)));
+    inkBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(tat.ink.toLowerCase() === INKS[i][1])));
     adjust.hidden = !tat.design;
   }
   syncers.push(refreshTattooUI);
@@ -441,12 +476,23 @@ function selectZone(id) {
 }
 
 async function chooseDesign(d) {
-  tat.design = d.id; tattooUI.refresh(); tattooUI.say('Loading design\u2026');
+  tat.design = d.id; tat.designName = d.name; tattooUI.refresh(); tattooUI.say('Loading design\u2026');
   try { await tattoo.setDesign(d.src); }
   catch (e) { tat.design = null; tattooUI.refresh(); tattooUI.say('Sorry, that design could not be loaded.'); return; }
   if (!tattoo.placement) selectZone(tat.zone || 'chest');
   else { tattoo.setSize(tat.size); tattoo.setRotation(tat.rot); }
   tattooUI.say(`${d.name} on your ${zoneLabel(tat.zone).toLowerCase()}. Drag it on the body to move it.`);
+}
+
+/* the tattoo's real position is the source of truth for the area (also used later for the message to the studio) */
+function onZoneChanged(zone) {
+  tat.zone = zone;
+  tattooUI.say(`${tat.designName || 'Tattoo'} is now on your ${zoneLabel(zone).toLowerCase()}.`);
+  tattooUI.refresh();
+}
+export function currentConcept() {
+  return { zone: tattoo.placement ? tattoo.placement.zone : null, zoneLabel: tattoo.placement ? zoneLabel(tattoo.placement.zone) : '',
+    design: tat.designName, sizeCm: tat.size, rotation: tat.rot, ink: tat.ink, thickness: tat.thick, intensity: tat.intensity, body: { ...state, adj: { ...state.adj } } };
 }
 
 /* ============================================================
@@ -484,14 +530,18 @@ window.addEventListener('pointermove', (e) => {
     const hit = pickBody(e), info = hit && tattoo.hitInfo(hit);
     if (info) {
       tattoo.moveTo(info);
-      if (info.zone !== tat.zone) { tat.zone = info.zone; tattooUI.refresh(); }
+      if (info.zone !== tat.zone) onZoneChanged(info.zone);
     }
   }
 });
 
 function release(e) {
   pointers.delete(e.pointerId);
-  if (drag && e.pointerId === drag.id) { endDrag(); down = null; return; }
+  if (drag && e.pointerId === drag.id) {
+    endDrag(); down = null;
+    if (tattoo.placement && tattoo.placement.zone !== tat.zone) onZoneChanged(tattoo.placement.zone);
+    return;
+  }
   if (down && e.pointerId === down.id) {
     const d = down; down = null;
     if (!d.moved && d.hit && activeTab === 3 && e.type === 'pointerup') tapBody(d.hit);

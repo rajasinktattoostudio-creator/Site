@@ -152,3 +152,12 @@ input[type="range"]:focus-visible{outline:2px solid var(--brass-soft);outline-of
 .pv-design[aria-pressed="true"]{border-color:var(--brass);box-shadow:0 0 0 1px var(--brass)}
 .pv-group[hidden]{display:none}
 .pv-status{margin:1rem 0 0;font-size:.82rem;color:var(--brass-soft);min-height:2.4em;line-height:1.45}
+
+/* ---------- Tattoo styling (step 3) ---------- */
+.pv-inks{grid-column:1 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:.45rem}
+.swatch-sm{width:28px;height:28px;aspect-ratio:auto;flex:0 0 auto}
+.pv-inks .pv-custom{margin-left:.2rem}
+.pv-inks .pv-custom input[type="color"]{width:34px;height:28px}
+.pv-upload{padding-top:.2rem}
+.pv-upload .btn{margin-bottom:.8rem}
+.pv-upload .pv-note{margin-bottom:.6rem}
