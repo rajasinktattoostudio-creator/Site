@@ -161,3 +161,26 @@ input[type="range"]:focus-visible{outline:2px solid var(--brass-soft);outline-of
 .pv-upload{padding-top:.2rem}
 .pv-upload .btn{margin-bottom:.8rem}
 .pv-upload .pv-note{margin-bottom:.6rem}
+
+/* ---------- Save & book (step 4) ---------- */
+.pv-actions{display:flex;gap:.6rem;flex-wrap:wrap}
+.pv-actions .btn{flex:1 1 9rem}
+.pv-dialog{
+  width:min(440px,calc(100vw - 2rem));max-height:calc(100svh - 2rem);overflow:auto;padding:1.6rem;
+  background:var(--ink-soft);color:var(--bone);border:1px solid var(--line);border-radius:2px;
+}
+.pv-dialog::backdrop{background:rgba(10,8,6,.78)}
+.pv-form h2{font-size:1.5rem;margin:0 0 .6rem}
+.pv-form label{display:block;font-size:.84rem;margin:1rem 0 .3rem}
+.pv-form input[type="text"],.pv-form input[type="email"],.pv-form textarea{
+  width:100%;background:var(--ink);color:var(--bone);border:1px solid var(--line);border-radius:2px;
+  font-family:var(--font-body);font-size:.95rem;padding:.65em .7em;
+}
+.pv-form input:focus,.pv-form textarea:focus{outline:none;border-color:var(--brass)}
+.pv-form .pv-check{display:flex;gap:.6rem;align-items:flex-start;margin:.9rem 0 0;font-size:.8rem;line-height:1.45;color:var(--bone)}
+.pv-form .pv-check input{margin-top:.15rem;accent-color:var(--brass);flex:0 0 auto}
+.pv-trap{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.pv-dlg-actions{display:flex;gap:.6rem;justify-content:flex-end;margin-top:1.2rem}
+.pv-status.pv-bad{color:#e0a28f}
+.pv-fallback-actions{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.8rem}
+.pv-form .btn{text-align:center}

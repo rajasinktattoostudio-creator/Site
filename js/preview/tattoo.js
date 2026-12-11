@@ -412,7 +412,8 @@ export class TattooManager {
       const lim = per[i1] * 0.46;                       // never wrap past the far side of the limb
       if (Math.abs(U[k1]) > lim || Math.abs(U[k2]) > lim || Math.abs(U[k3]) > lim) return;
       if (Math.abs(U[k1] - U[k2]) > per[i1] * 0.3 || Math.abs(U[k1] - U[k3]) > per[i1] * 0.3) return;
-      emit(i1, j1); emit(i2, j2); emit(i3, j3);
+      if (L.flipped) { emit(i1, j1); emit(i3, j3); emit(i2, j2); }   // keep the faces pointing outwards
+      else { emit(i1, j1); emit(i2, j2); emit(i3, j3); }
     };
     for (let i = 0; i < R - 1; i++) {
       if (Math.abs(vRow[i] - vh) > rmax && Math.abs(vRow[i + 1] - vh) > rmax) continue;

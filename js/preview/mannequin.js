@@ -84,7 +84,7 @@ function loft({ ts, ring, radial = 48, capStart = false, capEnd = false, part = 
   if (capStart) cap(0, true);
   if (capEnd) cap(rows - 1, false);
   const p = { pos, idx, part, rows, radial, nRing: rows * radial };
-  ensureOutward(p);
+  p.flipped = ensureOutward(p);   // true when the grid order is inside-out (arms, hands, feet are built top-down)
   return p;
 }
 
@@ -108,7 +108,8 @@ function ensureOutward(p) {
     const x2 = a[i2], y2 = a[i2 + 1], z2 = a[i2 + 2];
     vol += x0 * (y1 * z2 - z1 * y2) - y0 * (x1 * z2 - z1 * x2) + z0 * (x1 * y2 - y1 * x2);
   }
-  if (vol < 0) for (let i = 0; i < t.length; i += 3) { const k = t[i + 1]; t[i + 1] = t[i + 2]; t[i + 2] = k; }
+  if (vol < 0) { for (let i = 0; i < t.length; i += 3) { const k = t[i + 1]; t[i + 1] = t[i + 2]; t[i + 2] = k; } return true; }
+  return false;
 }
 
 function mapVerts(p, fn) {
@@ -337,7 +338,7 @@ export function buildMannequin(o) {
   for (const p of out) {
     const base = vo;
     const id = lofts.length;
-    lofts.push({ id, base, rows: p.rows, radial: p.radial });
+    lofts.push({ id, base, rows: p.rows, radial: p.radial, flipped: !!p.flipped });
     for (let k = 0; k < p.nRing; k++) { loftId[base + k] = id; ring[base + k] = Math.floor(k / p.radial); col[base + k] = k % p.radial; }
     for (let i = 0; i < p.pos.length; i += 3) {
       pos[vo * 3] = p.pos[i] * k; pos[vo * 3 + 1] = (p.pos[i + 1] - minY) * k; pos[vo * 3 + 2] = p.pos[i + 2] * k;

@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildMannequin } from './mannequin.js';
 import { TattooManager, ZONES, zoneLabel } from './tattoo.js';
 import { DESIGNS } from './designs.js';
+import { setupBooking } from './booking.js';
 
 /* ============================================================
    Data
@@ -356,8 +357,7 @@ function build() {
     activeTab = i;
     tabBtns.forEach((b, j) => b.setAttribute('aria-selected', String(i === j)));
     panes.forEach(([, p], j) => { p.hidden = i !== j; });
-    nextBtn.textContent = i === 3 ? 'Save & book — coming next' : 'Next: add a tattoo';
-    nextBtn.disabled = i === 3;
+    nextBtn.hidden = i === 3;
   };
 
   const nextBtn = h('button', { type: 'button', class: 'btn btn-brass', text: 'Next: add a tattoo', onclick: () => goTab(3) });
@@ -366,7 +366,7 @@ function build() {
       const keepSkin = state.skin; state = freshState(state.sex); state.skin = keepSkin;
       touched.height = touched.weight = false; sync(); requestRebuild(); } }),
     nextBtn,
-    h('p', { class: 'pv-note', text: 'Step 3 of 4 — body model and tattoo styling. Saving your concept and booking come next.' }));
+    h('p', { class: 'pv-note', text: 'Build your look, add a tattoo, then save your concept or send it to the studio.' }));
 
   panel.append(h('div', { class: 'pv-tabs', role: 'tablist' }, tabBtns), ...panes.map(p => p[1]), foot);
   sync();
@@ -413,6 +413,13 @@ function buildTattooPane() {
     h('p', { class: 'pv-note', text: 'Drag the tattoo on the body to move it, or tap another spot to place it there. Double-click a slider to reset it.' }),
     h('div', { style: 'height:.8rem' }), removeBtn);
 
+  const actions = h('div', { class: 'pv-group', hidden: true },
+    h('h3', { text: '4 \u00B7 Save or book' }),
+    h('p', { class: 'pv-note', text: 'Rotate the model so your tattoo is clearly visible, then save your concept or send it to the studio.' }),
+    h('div', { class: 'pv-actions' },
+      h('button', { type: 'button', class: 'btn btn-ghost', text: 'Save concept', onclick: () => booking.save() }),
+      h('button', { type: 'button', class: 'btn btn-brass', text: 'Book your tattoo', onclick: () => booking.open() })));
+
   /* designs + upload */
   const grid = h('div', { class: 'pv-designs' });
   const addDesignBtn = (d, first = false) => {
@@ -448,13 +455,16 @@ function buildTattooPane() {
       rowFor('Upper arm', 'upperArm'), rowFor('Forearm', 'forearm'), rowFor('Hand', 'hand'),
       rowFor('Thigh', 'thigh'), rowFor('Calf', 'calf'), rowFor('Foot', 'foot')),
     h('div', { class: 'pv-group' }, h('h3', { text: '2 · Choose a design' }), grid, h('div', { style: 'height:1rem' }), uploadBlock),
-    adjust, status);
+    adjust,
+    actions,
+    status);
 
   function refreshTattooUI() {
     zoneBtn.forEach((b, id) => b.setAttribute('aria-pressed', String(tat.zone === id)));
     designBtn.forEach((b, id) => b.setAttribute('aria-pressed', String(tat.design === id)));
     inkBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(tat.ink.toLowerCase() === INKS[i][1])));
     adjust.hidden = !tat.design;
+    actions.hidden = !(tat.design && tattoo.placed);
   }
   syncers.push(refreshTattooUI);
   tattooUI.refresh = refreshTattooUI; tattooUI.say = say;
@@ -492,7 +502,7 @@ function onZoneChanged(zone) {
 }
 export function currentConcept() {
   return { zone: tattoo.placement ? tattoo.placement.zone : null, zoneLabel: tattoo.placement ? zoneLabel(tattoo.placement.zone) : '',
-    design: tat.designName, sizeCm: tat.size, rotation: tat.rot, ink: tat.ink, thickness: tat.thick, intensity: tat.intensity, body: { ...state, adj: { ...state.adj } } };
+    design: tat.designName, inkName: (INKS.find(i => i[1].toLowerCase() === tat.ink.toLowerCase()) || ['Custom colour'])[0], sizeCm: tat.size, rotation: tat.rot, ink: tat.ink, thickness: tat.thick, intensity: tat.intensity, body: { ...state, adj: { ...state.adj } } };
 }
 
 /* ============================================================
@@ -559,6 +569,11 @@ function tapBody(hit) {
   else tattooUI.say(`${zoneLabel(info.zone)} selected. Now choose a design.`);
   tattooUI.refresh();
 }
+
+const booking = setupBooking({
+  capture: () => { renderer.render(scene, camera); return canvas; },
+  getConcept: currentConcept,
+});
 
 /* ============================================================
    Start
